@@ -22,3 +22,4 @@ grep -q '^work/acme/shop .*React ^19.0.0 | npm test | still alive$' out
 grep -q '^oss/tool ' out
 if grep -q globex out; then echo "a neighbour leaked"; exit 1; fi
 if "$bin" ./missing-folder 2> /dev/null; then echo "a missing folder was accepted"; exit 1; fi
+if "$bin" react --all 2> /dev/null; then echo "an unknown option was accepted"; exit 1; fi

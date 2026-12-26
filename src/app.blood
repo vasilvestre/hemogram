@@ -289,7 +289,7 @@ fn scan(home: str, roots: Vec<str>, base: str) -> u64 needs { std.sys.Fs, std.sy
         let tests: Vec<str> = []
         for f in files {
             let parts = f.split("/")
-            if parts.len() > 2 { continue }
+            if parts.len() > 3 { continue }
             let name = parts[parts.len() - 1].clone()
             if name == "phpunit.xml" || name == "phpunit.xml.dist" { add(mut tests, "phpunit") }
             if name == "conftest.py" || name == "pytest.ini" { add(mut tests, "pytest") }
@@ -341,11 +341,14 @@ pub fn main() fails { std.sys.IoError, std.Malformed } {
         let command = if args.len() > 0 { args[0].clone() } else { "" }
         let rest: Vec<str> = []
         for i in 1..args.len() { rest.push(args[i].clone()) }
+        // Agents invent options. Taken as a word, one would match nothing and look like a true answer.
+        let unknown = command.starts_with("--") && command != "--help" && command != "--version"
+        for r in rest { if r.starts_with("--") && command != "note" { unknown = true } }
         if command == "help" || command == "-h" || command == "--help" {
             std.sys.Stdio.write_out(usage())?
         } else if command == "--version" {
             std.sys.Stdio.write_out("hemogram $VERSION\n")?
-        } else if (command == "scan" && rest.len() < 1) || (command == "note" && rest.len() < 2) {
+        } else if unknown || (command == "scan" && rest.len() < 1) || (command == "note" && rest.len() < 2) {
             std.sys.Stdio.eprintln(usage())
             std.sys.Process.exit(2)
         } else if command == "scan" {

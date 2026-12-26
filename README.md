@@ -78,7 +78,7 @@ at most once. The OpenCode plugin also adds one line to the instructions, becaus
 ## Limits
 
 - Repositories up to four folders below a root. Worktrees and submodules are left out.
-- Manifests at the top of a repository or one folder down.
+- Manifests at the top of a repository or up to two folders down, as in `packages/web/package.json`.
 - PHP packages show the installed version, from `composer.lock`. The others show the version asked for.
 
 ## Release
