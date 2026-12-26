@@ -77,15 +77,47 @@ at most once. The OpenCode plugin also adds one line to the instructions, becaus
 
 ## What it recognizes
 
-The stack comes from one table, [src/rules.blood](src/rules.blood): file names (`Dockerfile`, `*.tf`), dependencies
-(npm, Composer, Python, Cargo, Go, Bundler, NuGet) and the images of compose files. Something is missing? Add a line:
+The stack and the test commands come from one table, [src/rules.blood](src/rules.blood): file names, dependencies
+(npm, Composer, Python, Cargo, Go, Bundler, NuGet) and the images of compose files. The languages come from file extensions.
+
+### Add a framework or a tool
+
+Add one line to the table. The top of the file says what each kind means, and where to find the names.
 
 ```
 npm  astro      Astro
 file fly.toml   Fly.io
 ```
 
-The top of the file says what each kind means, and where to find the names.
+### Add a language
+
+Take Kotlin. Most languages need two steps:
+
+1. In `language()`, in [src/app.blood](src/app.blood), add the extensions to the list: `"kt=Kotlin", "kts=Kotlin"`.
+2. In `src/rules.blood`, add the files that give it away, and the test command if there is a usual one:
+
+   ```
+   file settings.gradle.kts   Kotlin
+   test gradlew               ./gradlew test
+   ```
+
+To also show its frameworks and their versions, hemogram has to read its manifest:
+
+3. In `ecosystem()`, link the manifest to a new kind: `"libs.versions.toml=kt"`.
+4. In `dependencies()`, add a branch for this kind that returns the names and versions.
+5. Add the kind to the test "every rule can be used", and a sample manifest to "read the manifests of the other languages".
+   Your rules can now start with `kt`.
+
+Then check it, on the tests and on your own repositories, without touching your index:
+
+```sh
+blood test
+blood build --release -o hemogram
+sh .github/smoke.sh ./hemogram
+HEMOGRAM_DIR=$(mktemp -d) sh -c './hemogram scan ~/projects && ./hemogram kotlin'
+```
+
+Pull requests are welcome.
 
 ## Limits
 
