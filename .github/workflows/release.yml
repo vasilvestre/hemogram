@@ -45,7 +45,7 @@ jobs:
           got=$(./hemogram --version)
           echo "$got"
           if [ "$GITHUB_REF_TYPE" = tag ]; then test "$got" = "hemogram ${GITHUB_REF_NAME#v}"; fi
-      - run: tar -czf hemogram-${{ matrix.name }}.tar.gz hemogram LICENSE README.md
+      - run: tar -czf hemogram-${{ matrix.name }}.tar.gz hemogram LICENSE LICENSE-DATA README.md
       - uses: actions/upload-artifact@v4
         with:
           name: hemogram-${{ matrix.name }}

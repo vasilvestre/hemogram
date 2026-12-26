@@ -1,6 +1,6 @@
 {
   "name": "@vasilvestre/hemogram",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "OpenCode plugin: lets the agent look up your other local repositories with the hemogram command.",
   "license": "MIT",
@@ -8,7 +8,7 @@
   "main": "./opencode/index.js",
   "exports": { ".": "./opencode/index.js" },
   "files": ["opencode/index.js", "skills/"],
-  "scripts": { "test": "node --test opencode/index.test.mjs" },
+  "scripts": { "test": "node --test opencode/index.test.mjs update/sources.test.mjs" },
   "engines": { "node": ">=20" },
   "repository": { "type": "git", "url": "git+https://github.com/vasilvestre/hemogram.git" }
 }

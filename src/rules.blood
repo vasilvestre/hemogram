@@ -6,14 +6,36 @@ namespace rules;
 ///   test   the same, but the label is a test command
 ///   npm php py rs go rb net   a dependency, as its manifest spells it
 ///   image  an image of a compose file, without its registry and tag
+///   lang   a language, by extension or by file name
+///   skip   a folder of other people's code, which does not count in the languages
 ///
 /// `*` stands for anything. The version of a dependency follows the label, unless the label starts with `~`:
 /// the version of a Redis client is not the version of Redis.
 ///
-/// Where to look when something is missing:
-/// file names in github.com/renovatebot/renovate (lib/modules/manager),
-/// dependency names in github.com/specfy/stack-analyser (src/rules).
+/// The label `-` means: say nothing.
+///
+/// data.blood goes on with the same kind of lines, generated from Linguist and Specfy. A line here wins over them.
+/// File names are not in there: look in github.com/renovatebot/renovate (lib/modules/manager).
 pub const TABLE: str = r#"
+lang .blood                  Blood
+lang .php                    PHP
+lang .phtml                  PHP
+lang .rs                     Rust
+lang .cs                     C#
+lang .fs                     F#
+lang .h                      C
+lang .m                      Objective-C
+lang .ex                     Elixir
+lang .r                      R
+lang .tf                     Terraform
+lang .gd                     GDScript
+lang .ml                     OCaml
+lang .srt                    -
+lang .toc                    -
+lang .asc                    -
+lang .d.ts                   -
+lang .min.js                 -
+
 file package.blood           Blood
 file Cargo.toml              Cargo
 file pyproject.toml          Python
@@ -80,6 +102,7 @@ php prestashop/prestashop    PrestaShop
 php magento/product-*        Magento
 php drupal/core*             Drupal
 php roots/wordpress          WordPress
+php phpstan/phpstan          PHPStan
 php stripe/stripe-php        ~Stripe
 php mollie/mollie-api-php    ~Mollie
 php sentry/sentry            ~Sentry
@@ -102,6 +125,7 @@ npm nuxt                     Nuxt
 npm svelte                   Svelte
 npm @sveltejs/kit            SvelteKit
 npm @angular/core            Angular
+npm angular                  AngularJS
 npm solid-js                 Solid
 npm astro                    Astro
 npm @remix-run/react         Remix
@@ -126,6 +150,7 @@ npm @opencode-ai/plugin      OpenCode plugin
 npm @opencode/plugin         OpenCode plugin
 npm @vasilvestre/opencode-plugin-kit ~OpenCode plugin
 npm @cloudflare/workers-types ~Cloudflare Workers
+npm @cfworker/json-schema    -
 npm prisma                   Prisma
 npm drizzle-orm              Drizzle
 npm @supabase/supabase-js    ~Supabase

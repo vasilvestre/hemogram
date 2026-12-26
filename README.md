@@ -77,41 +77,50 @@ at most once. The OpenCode plugin also adds one line to the instructions, becaus
 
 ## What it recognizes
 
-The stack and the test commands come from one table, [src/rules.blood](src/rules.blood): file names, dependencies
-(npm, Composer, Python, Cargo, Go, Bundler, NuGet) and the images of compose files. The languages come from file extensions.
+More than 900 file extensions, and more than 1,500 dependencies: npm, Composer, Python, Cargo, Go, Bundler, NuGet, and the images of
+compose files. This comes from two tables:
+
+- [src/rules.blood](src/rules.blood) is ours, written by hand. It always wins.
+- [src/data.blood](src/data.blood) is generated from [Linguist](https://github.com/github-linguist/linguist), the list GitHub uses
+  for languages, and from [Specfy](https://github.com/specfy/stack-analyser) for technologies.
+
+To refresh the generated one, run `node update/sources.mjs`, read the diff and run the tests. hemogram itself never uses the network.
 
 ### Add a framework or a tool
 
-Add one line to the table. The top of the file says what each kind means, and where to find the names.
+Add one line to `src/rules.blood`. The top of the file says what each kind means.
 
 ```
 npm  astro      Astro
 file fly.toml   Fly.io
 ```
 
+Something shows up and should not? Give it the label `-`.
+
 ### Add a language
 
-Take Kotlin. Most languages need two steps:
+Linguist knows most languages, so there is often nothing to do. If yours is missing, or if two languages share its extension,
+add it to `src/rules.blood`, with the files that give it away and its usual test command. For Kotlin, that would be:
 
-1. In `language()`, in [src/app.blood](src/app.blood), add the extensions to the list: `"kt=Kotlin", "kts=Kotlin"`.
-2. In `src/rules.blood`, add the files that give it away, and the test command if there is a usual one:
+```
+lang .kt                   Kotlin
+file settings.gradle.kts   Kotlin
+test gradlew               ./gradlew test
+```
 
-   ```
-   file settings.gradle.kts   Kotlin
-   test gradlew               ./gradlew test
-   ```
+To also show its frameworks and their versions, hemogram has to read its manifest. In [src/app.blood](src/app.blood):
 
-To also show its frameworks and their versions, hemogram has to read its manifest:
+1. In `ecosystem()`, link the manifest to a new kind: `"libs.versions.toml=kt"`.
+2. In `dependencies()`, add a branch for this kind that returns the names and versions.
+3. Add the kind to the test "every rule can be used", and a sample manifest to "read the manifests of the other languages".
 
-3. In `ecosystem()`, link the manifest to a new kind: `"libs.versions.toml=kt"`.
-4. In `dependencies()`, add a branch for this kind that returns the names and versions.
-5. Add the kind to the test "every rule can be used", and a sample manifest to "read the manifests of the other languages".
-   Your rules can now start with `kt`.
+Your rules can now start with `kt`.
 
 Then check it, on the tests and on your own repositories, without touching your index:
 
 ```sh
 blood test
+npm test
 blood build --release -o hemogram
 sh .github/smoke.sh ./hemogram
 HEMOGRAM_DIR=$(mktemp -d) sh -c './hemogram scan ~/projects && ./hemogram kotlin'
@@ -124,6 +133,7 @@ Pull requests are welcome.
 - Repositories up to four folders below a root. Worktrees and submodules are left out.
 - Manifests at the top of a repository or up to two folders down, as in `packages/web/package.json`.
 - PHP packages show the installed version, from `composer.lock`. The others show the version asked for.
+- Code in `vendor`, `node_modules`, `tests/fixtures` and the like does not count in the languages. Neither do CSS, HTML and Makefiles.
 - A label only says that a manifest names the package or the image, not that the code uses it.
 
 ## Release
@@ -132,4 +142,4 @@ Change `VERSION` in `src/app.blood` and the version in `package.json` and `.clau
 
 ## License
 
-MIT
+MIT. The data from Linguist and Specfy is under the MIT license too, see [LICENSE-DATA](LICENSE-DATA).

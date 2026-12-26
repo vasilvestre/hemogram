@@ -7,7 +7,7 @@ namespace app;
 // ponytail: every scan reads everything (0.4 s for 90 repositories). If that gets slow, compare HEAD first.
 // ponytail: scopes cut noise, they are not a security barrier: the index is a plain file.
 
-const VERSION: str = "0.2.0"
+const VERSION: str = "0.3.0"
 const TIMEOUT: u64 = 20000000000
 
 fn usage() -> str {
@@ -56,26 +56,69 @@ fn lowercase(s: str) -> str {
     try { b.to_str()? } catch { std.Malformed { .. } => s.clone() }
 }
 
-fn language(file: str) -> str {
+/// Everything the tables say, sorted by use: a scan asks these questions for each file and each dependency.
+struct Rules {
+    all: Vec<Rule>,
+    files: Vec<u64>,
+    globs: Vec<u64>,
+    exact: Map<str, u64>,
+    langs: Map<str, str>,
+    skips: std.Set<str>,
+}
+
+fn rules() -> Rules {
+    let r = Rules { all: Vec.new(), files: Vec.new(), globs: Vec.new(), exact: Map.new(), langs: Map.new(), skips: std.Set.new() }
+    for table in [rules.TABLE, data.TABLE] {
+        for l in table.lines() {
+            let fields: Vec<str> = []
+            for f in l.split(" ") { if !f.is_empty() { fields.push(f.clone()) } }
+            if fields.len() < 2 { continue }
+            let kind = fields[0].clone()
+            let pattern = fields[1].clone()
+            let words: Vec<str> = []
+            for i in 2..fields.len() { words.push(fields[i].clone()) }
+            let label = std.text.join(words, " ")
+            if kind == "skip" { r.skips.insert(pattern); continue }
+            if label.is_empty() { continue }
+            if kind == "lang" {
+                if !r.langs.contains(pattern) { r.langs.insert(pattern, label) }
+                continue
+            }
+            let at = r.all.len()
+            if kind == "file" || kind == "test" {
+                r.files.push(at)
+            } else if pattern.contains("*") {
+                r.globs.push(at)
+            } else if !r.exact.contains("$kind $pattern") {
+                r.exact.insert("$kind $pattern", at)
+            }
+            r.all.push(Rule { kind, pattern, label })
+        }
+    }
+    r
+}
+
+/// The language of a file. Empty when it has none, or when it sits in a folder of other people's code.
+fn language(r: Rules, file: str) -> str {
     let parts = file.split("/")
     let name = parts[parts.len() - 1].clone()
+    let found = r.langs.lookup(name) ?? ""
     let dots = name.split(".")
-    if dots.len() < 2 { return "" }
-    let ext = dots[dots.len() - 1].clone()
-    let known = ["php=PHP", "ts=TypeScript", "tsx=TypeScript", "js=JavaScript", "mjs=JavaScript", "jsx=JavaScript", "go=Go", "rs=Rust", "blood=Blood", "py=Python", "sh=Shell", "twig=Twig", "vue=Vue", "svelte=Svelte", "java=Java", "rb=Ruby", "tf=Terraform", "cs=C#", "mts=TypeScript", "cjs=JavaScript", "swift=Swift"]
-    for c in known {
-        let kv = c.split("=")
-        if kv[0] == ext { return kv[1].clone() }
+    if found.is_empty() && dots.len() > 2 { found = r.langs.lookup(lowercase(".${dots[dots.len() - 2]}.${dots[dots.len() - 1]}")) ?? "" }
+    if found.is_empty() && dots.len() > 1 { found = r.langs.lookup(lowercase(".${dots[dots.len() - 1]}")) ?? "" }
+    if found.is_empty() || found == "-" { return "" }
+    for i in 0..parts.len() - 1 {
+        if r.skips.contains(parts[i].clone()) || r.skips.contains("${parts[i]}/${parts[i + 1]}") { return "" }
     }
-    ""
+    found
 }
 
 /// The three most common languages, by number of files.
-fn languages(files: Vec<str>) -> str {
+fn languages(r: Rules, files: Vec<str>) -> str {
     let names: Vec<str> = []
     let counts: Vec<u64> = []
     for f in files {
-        let l = language(f)
+        let l = language(r, f)
         if l.is_empty() { continue }
         let seen = false
         for i in 0..names.len() {
@@ -104,19 +147,6 @@ fn add(mut v: Vec<str>, s: str) {
 
 struct Rule { kind: str, pattern: str, label: str }
 struct Dep { name: str, version: str }
-
-fn rules() -> Vec<Rule> {
-    let all: Vec<Rule> = []
-    for l in rules.TABLE.lines() {
-        let fields: Vec<str> = []
-        for f in l.split(" ") { if !f.is_empty() { fields.push(f.clone()) } }
-        if fields.len() < 3 { continue }
-        let label: Vec<str> = []
-        for i in 2..fields.len() { label.push(fields[i].clone()) }
-        all.push(Rule { kind: fields[0].clone(), pattern: fields[1].clone(), label: std.text.join(label, " ") })
-    }
-    all
-}
 
 /// Which rules speak about the dependencies of this file. Empty when it holds none we can read.
 fn ecosystem(name: str) -> str {
@@ -280,23 +310,28 @@ fn learn(mut stack: Vec<Dep>, label: str, version: str, once: bool) {
 }
 
 /// What a manifest says about the stack. Several packages can tell the same label: the first rule wins.
-fn read_stack(all: Vec<Rule>, kind: str, deps: Vec<Dep>, mut stack: Vec<Dep>) {
+fn read_stack(r: Rules, kind: str, deps: Vec<Dep>, mut stack: Vec<Dep>) {
+    // Rule and dependency in one number, so that a sort gives the order of the table.
+    let hits: Vec<u64> = []
+    for i in 0..deps.len() {
+        if r.exact.lookup("$kind ${deps[i].name}") is .Some(at) { hits.push(at * 1000000 + i) }
+        for at in r.globs { if r.all[at].kind == kind && matches(r.all[at].pattern, deps[i].name) { hits.push(at * 1000000 + i) } }
+    }
+    hits.sort()
     let told: Vec<str> = []
-    for r in all {
-        if r.kind != kind { continue }
-        for d in deps {
-            if !matches(r.pattern, d.name) { continue }
-            let bare = r.label.starts_with("~")
-            let label = if bare { r.label[1..r.label.len()].clone() } else { r.label.clone() }
-            let seen = false
-            for t in told { if t == label { seen = true } }
-            if seen { break }
-            told.push(label.clone())
-            // A version can be a URL, and a URL can hold a token.
-            let v = if d.version.contains("://") { "(url)" } else { d.version.clone() }
-            learn(mut stack, label, if bare || v == "*" || v.ends_with(":") || v.starts_with("workspace:") { "" } else { v }, kind == "php")
-            break
-        }
+    for h in hits {
+        let full = r.all[h / 1000000].label.clone()
+        if full == "-" { continue }
+        let bare = full.starts_with("~")
+        let label = if bare { full[1..full.len()].clone() } else { full }
+        let seen = false
+        for t in told { if t == label { seen = true } }
+        if seen { continue }
+        told.push(label.clone())
+        // A version can be a URL, and a URL can hold a token.
+        let version = deps[h % 1000000].version.clone()
+        let v = if version.contains("://") { "(url)" } else { version }
+        learn(mut stack, label, if bare || v == "*" || v.ends_with(":") || v.starts_with("workspace:") { "" } else { v }, kind == "php")
     }
 }
 
@@ -376,12 +411,14 @@ fn stack_of(name: str, text: str, lock: str) -> str {
 }
 
 test "every rule can be used" {
-    for r in rules() {
+    let r = rules()
+    for x in r.all {
         let known = false
-        for k in ["file", "test", "npm", "php", "py", "rs", "go", "rb", "net", "image"] { if k == r.kind { known = true } }
+        for k in ["file", "test", "npm", "php", "py", "rs", "go", "rb", "net", "image"] { if k == x.kind { known = true } }
         assert known
     }
-    assert rules().len() > 100
+    assert r.all.len() > 1000
+    assert r.langs.len() > 1000
 }
 
 test "read composer.json and its lock" {
@@ -412,7 +449,10 @@ test "read the manifests of the other languages" {
 }
 
 test "count the languages" {
-    assert languages(["a.php", "b/c.php", "d.ts", "README"]) == "PHP, TypeScript"
+    let r = rules()
+    assert languages(r, ["a.php", "b/c.php", "d.ts", "README"]) == "PHP, TypeScript"
+    assert languages(r, ["Main.KT", "Rakefile", "a.css", "README.md", "b.md"]) == "Kotlin, Ruby"
+    assert languages(r, ["types.d.ts", "x/node_modules/a.js", "tests/fixtures/a.py", "tests/a.go"]) == "Go"
 }
 
 test "replacing a note keeps the others" {
@@ -474,13 +514,14 @@ fn scan(home: str, roots: Vec<str>, base: str) -> u64 needs { std.sys.Fs, std.sy
             if name == "Makefile" || name == "justfile" {
                 for l in read_or_empty("$d/$f").lines() { if l.starts_with("test:") { add(mut tests, if name == "Makefile" { "make test" } else { "just test" }) } }
             }
-            for r in all {
-                if (r.kind != "file" && r.kind != "test") || !matches(r.pattern, if r.pattern.contains("/") { f } else { name }) { continue }
+            for at in all.files {
+                let r = all.all[at]
+                if !matches(r.pattern, if r.pattern.contains("/") { f } else { name }) { continue }
                 if r.kind == "test" { add(mut tests, r.label) } else { learn(mut stack, r.label, "", false) }
             }
         }
         let last = git(d, ["log", "-1", "--format=%cs"]).trim().clone()
-        out = "$out${short(home, d)}\t$last\t${languages(files)}\t${one_line(show_stack(stack))}\t${std.text.join(tests, ", ")}\n"
+        out = "$out${short(home, d)}\t$last\t${languages(all, files)}\t${one_line(show_stack(stack))}\t${std.text.join(tests, ", ")}\n"
     }
     if paths.len() > 0 { write("$base/index.tsv", out)? }
     paths.len()
