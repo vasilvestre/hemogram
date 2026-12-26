@@ -75,11 +75,24 @@ opencode plugin add github:vasilvestre/hemogram
 Both add the same [skill](skills/hemogram/SKILL.md). It tells the agent when to use the command, and to ask you for a note
 at most once. The OpenCode plugin also adds one line to the instructions, because some models see a skill and do not open it.
 
+## What it recognizes
+
+The stack comes from one table, [src/rules.blood](src/rules.blood): file names (`Dockerfile`, `*.tf`), dependencies
+(npm, Composer, Python, Cargo, Go, Bundler, NuGet) and the images of compose files. Something is missing? Add a line:
+
+```
+npm  astro      Astro
+file fly.toml   Fly.io
+```
+
+The top of the file says what each kind means, and where to find the names.
+
 ## Limits
 
 - Repositories up to four folders below a root. Worktrees and submodules are left out.
 - Manifests at the top of a repository or up to two folders down, as in `packages/web/package.json`.
 - PHP packages show the installed version, from `composer.lock`. The others show the version asked for.
+- A label only says that a manifest names the package or the image, not that the code uses it.
 
 ## Release
 

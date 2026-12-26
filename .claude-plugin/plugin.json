@@ -1,6 +1,6 @@
 {
   "name": "hemogram",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Lets Claude look up your other local repositories with the hemogram command.",
   "author": { "name": "vasilvestre", "url": "https://github.com/vasilvestre" },
   "homepage": "https://github.com/vasilvestre/hemogram",

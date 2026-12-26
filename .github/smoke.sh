@@ -8,6 +8,7 @@ export HOME="$work" HEMOGRAM_DIR="$work/data"
 for p in work/acme/shop work/globex/shop oss/tool; do
   git init -q "$work/$p"
   echo '{"scripts": {"test": "x"}, "dependencies": {"react": "^19.0.0"}}' > "$work/$p/package.json"
+  mkdir "$work/$p/docker" && echo 'FROM scratch' > "$work/$p/docker/Dockerfile"
   git -C "$work/$p" add .
   git -C "$work/$p" -c user.name=ci -c user.email=ci@example.com commit -qm first
 done
@@ -18,7 +19,7 @@ cd "$work/work/acme/shop"
 "$bin" scan "$work/work" "$work/oss" > /dev/null
 "$bin" react > out
 cat out
-grep -q '^work/acme/shop .*React ^19.0.0 | npm test | still alive$' out
+grep -q '^work/acme/shop .*Docker, React ^19.0.0 | npm test | still alive$' out
 grep -q '^oss/tool ' out
 if grep -q globex out; then echo "a neighbour leaked"; exit 1; fi
 if "$bin" ./missing-folder 2> /dev/null; then echo "a missing folder was accepted"; exit 1; fi

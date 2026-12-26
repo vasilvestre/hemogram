@@ -4,10 +4,10 @@ namespace app;
 // `usage` below lists the commands. Facts live in index.tsv and are always recomputed.
 // Notes live in notes.tsv, are optional, and a scan never touches them.
 //
-// ponytail: every scan reads everything (0.6 s for 90 repositories). If that gets slow, compare HEAD first.
+// ponytail: every scan reads everything (0.4 s for 90 repositories). If that gets slow, compare HEAD first.
 // ponytail: scopes cut noise, they are not a security barrier: the index is a plain file.
 
-const VERSION: str = "0.1.0"
+const VERSION: str = "0.2.0"
 const TIMEOUT: u64 = 20000000000
 
 fn usage() -> str {
@@ -46,32 +46,6 @@ fn write(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
 }
 
 fn one_line(s: str) -> str { s.replace("\t", " ").replace("\r", " ").replace("\n", " ").trim().clone() }
-
-/// The text value of `"key": "value"`. Empty when the key is missing or does not hold a text.
-fn value(json: str, key: str) -> str {
-    let parts = json.split("\"$key\"")
-    for i in 1..parts.len() {
-        let rest = parts[i].trim()
-        if !rest.starts_with(":") { continue }
-        let v = rest[1..rest.len()].clone()
-        let t = v.trim()
-        if !t.starts_with("\"") { continue }
-        let quoted = t.split("\"")
-        if quoted.len() > 2 {
-            // A version can be a URL, and a URL can hold a token.
-            return if quoted[1].contains("://") { "(url)" } else { quoted[1].clone() }
-        }
-    }
-    ""
-}
-
-/// The installed version of a package, from composer.lock. Empty when it is not there.
-fn installed(lock: str, package: str) -> str {
-    let parts = lock.split("\"name\": \"$package\"")
-    if parts.len() < 2 { return "" }
-    let v = value(parts[1], "version")
-    if v.starts_with("v") { v[1..v.len()].clone() } else { v }
-}
 
 fn lowercase(s: str) -> str {
     let b = std.bytes.Bytes.new()
@@ -128,49 +102,214 @@ fn add(mut v: Vec<str>, s: str) {
     v.push(s.clone())
 }
 
-/// What a manifest says about the stack and the test command.
-fn manifest(name: str, text: str, lock: str, mut stack: Vec<str>, mut tests: Vec<str>) {
-    if name == "composer.json" {
-        for c in ["php=PHP", "sylius/sylius=Sylius", "symfony/framework-bundle=Symfony", "symfony/runtime=Symfony", "symfony/console=Symfony", "laravel/framework=Laravel", "api-platform/core=API Platform", "doctrine/orm=Doctrine"] {
-            let kv = c.split("=")
-            let asked = value(text, kv[0])
-            let exact = installed(lock, kv[0])
-            if asked.is_empty() && exact.is_empty() { continue }
-            let v = if exact.is_empty() { asked } else { exact }
-            let known_already = false
-            for s in stack { if s.starts_with("${kv[1]} ") { known_already = true } }
-            if !known_already { add(mut stack, "${kv[1]} $v") }
-        }
-        if !value(text, "test").is_empty() { add(mut tests, "composer test") }
-    } else if name == "package.json" {
-        for c in ["react=React", "next=Next", "vue=Vue", "svelte=Svelte", "astro=Astro", "vite=Vite", "typescript=TypeScript", "@opencode-ai/plugin=OpenCode plugin", "tailwindcss=Tailwind"] {
-            let kv = c.split("=")
-            let v = value(text, kv[0])
-            if !v.is_empty() { add(mut stack, "${kv[1]} $v") }
-        }
-        if !value(text, "test").is_empty() { add(mut tests, "npm test") }
-    } else if name == "go.mod" {
-        for l in text.lines() { if l.starts_with("go ") { add(mut stack, "Go ${l[3..l.len()]}") } }
-        add(mut tests, "go test ./...")
-    } else if name == "Cargo.toml" {
-        add(mut stack, "Cargo"); add(mut tests, "cargo test")
-    } else if name == "package.blood" {
-        add(mut stack, "Blood"); add(mut tests, "blood test")
-    } else if name == "pyproject.toml" {
-        add(mut stack, "Python")
-    } else if name == "Makefile" {
-        for l in text.lines() { if l.starts_with("test:") { add(mut tests, "make test") } }
-    } else if name == ".platform.app.yaml" {
-        add(mut stack, "Platform.sh")
-    } else if name == "docker-compose.yml" || name == "compose.yaml" || name == "compose.yml" {
-        add(mut stack, "Docker Compose")
+struct Rule { kind: str, pattern: str, label: str }
+struct Dep { name: str, version: str }
+
+fn rules() -> Vec<Rule> {
+    let all: Vec<Rule> = []
+    for l in rules.TABLE.lines() {
+        let fields: Vec<str> = []
+        for f in l.split(" ") { if !f.is_empty() { fields.push(f.clone()) } }
+        if fields.len() < 3 { continue }
+        let label: Vec<str> = []
+        for i in 2..fields.len() { label.push(fields[i].clone()) }
+        all.push(Rule { kind: fields[0].clone(), pattern: fields[1].clone(), label: std.text.join(label, " ") })
     }
+    all
+}
+
+/// Which rules speak about the dependencies of this file. Empty when it holds none we can read.
+fn ecosystem(name: str) -> str {
+    for c in ["composer.json=php", "package.json=npm", "pyproject.toml=py", "Pipfile=py", "*requirements*.txt=py", "Cargo.toml=rs", "go.mod=go", "Gemfile=rb", "*.csproj=net", "*.fsproj=net", "Directory.Packages.props=net", "compose*.y*ml=image", "docker-compose*.y*ml=image"] {
+        let kv = c.split("=")
+        if matches(kv[0], name) { return kv[1].clone() }
+    }
+    ""
+}
+
+/// The texts of the JSON object `key`, inside `parent` when there is one, added to `deps`.
+/// A file that is not JSON only costs its facts.
+fn object(json: str, parent: str, key: str, mut deps: Vec<Dep>) {
+    try {
+        let bytes = std.bytes.of_str(json)
+        let top = std.json.Cursor.new(bytes)
+        if !parent.is_empty() {
+            if top.get_field(parent)? is .Some(p) { top = p } else { return }
+        }
+        let o = top.get_field(key)?
+        if o is .Some(c) {
+            let fields = c
+            while fields.next_field()? is .Some(f) {
+                let v = try { f.value.as_str()? } catch { std.json.Bad { .. } => "" }
+                deps.push(Dep { name: std.text.from_utf8_lossy(f.key_raw).replace("\\/", "/"), version: v })
+            }
+        }
+    } catch { std.json.Bad { .. } => {} }
+}
+
+/// Is there a `test` script? The one that npm writes by default only fails.
+fn has_test(json: str) -> bool {
+    let scripts: Vec<Dep> = []
+    object(json, "", "scripts", mut scripts)
+    for s in scripts { if s.name == "test" && !s.version.contains("no test specified") { return true } }
+    false
+}
+
+/// `fastapi[standard]>=0.1; python_version > "3"`: the name, then the version when there is one.
+fn requirement(text: str) -> Dep {
+    let s = text.split(";")[0].split(" #")[0].trim().clone()
+    let n = 0u64
+    while n < s.len() && !"[=<>~!@ ".contains(s[n..n + 1]) { n = n + 1 }
+    let rest = s[n..s.len()].clone()
+    if rest.contains("]") { let after = rest.split("]"); rest = after[after.len() - 1].clone() }
+    let name = s[0..n].clone()
+    Dep { name: lowercase(name), version: rest.trim().clone() }
+}
+
+/// The dependencies of a pyproject.toml, a Pipfile or a Cargo.toml.
+/// ponytail: line by line, not a TOML parser. Enough for what the package managers write.
+fn toml(text: str) -> Vec<Dep> {
+    let deps: Vec<Dep> = []
+    let section = ""
+    let array = false
+    for raw in text.lines() {
+        let l = raw.replace("'", "\"").trim().clone()
+        if l.is_empty() || l.starts_with("#") { continue }
+        if l.starts_with("[") && !array {
+            section = l.clone()
+            // [dependencies.tokio]
+            let at = l.split("dependencies.")
+            if at.len() > 1 { deps.push(Dep { name: at[1].replace("]", "").replace("\"", "").trim().clone(), version: "" }) }
+            continue
+        }
+        let ours = section.contains("dependencies") || section.contains("dependency-groups") || section.contains("packages]")
+        let eq = l.split("=")
+        let key = eq[0].replace("\"", "").trim().clone()
+        let value = if eq.len() > 1 { l[eq[0].len() + 1..l.len()].trim().clone() } else { "" }
+        let quoted = l.split("\"")
+        if !array && key == "requires-python" && quoted.len() > 1 { deps.push(Dep { name: "python", version: quoted[1].clone() }) }
+        if !array && value.starts_with("[") && (ours || key == "dependencies") { array = true }
+        if array {
+            for i in 0..quoted.len() { if i % 2 == 1 { deps.push(requirement(quoted[i])) } }
+            if l.ends_with("]") || l.ends_with("],") { array = false }
+        } else if ours && !value.is_empty() {
+            let v = if value.starts_with("\"") { quoted_after(value, "") } else { quoted_after(value.replace(" ", ""), "version=") }
+            deps.push(Dep { name: key.split(".")[0].clone(), version: v })
+        }
+    }
+    deps
+}
+
+/// The text between the quotes that follow `before`. Empty when there is none.
+fn quoted_after(s: str, before: str) -> str {
+    let parts = s.split("$before\"")
+    if parts.len() < 2 { return "" }
+    parts[1].split("\"")[0].clone()
+}
+
+fn dependencies(kind: str, name: str, text: str, lock: str) -> Vec<Dep> {
+    let deps: Vec<Dep> = []
+    if kind == "php" {
+        // The lock says what is installed, and names what a package brings with it: Sylius brings Symfony.
+        let chunks = lock.split("\"name\": \"")
+        for i in 1..chunks.len() {
+            let q = chunks[i].split("\"")
+            if q.len() > 4 && q[2] == "version" { deps.push(Dep { name: q[0].clone(), version: if q[4].starts_with("v") { q[4][1..q[4].len()].clone() } else { q[4].clone() } }) }
+        }
+        object(text, "", "require", mut deps)
+        object(text, "", "require-dev", mut deps)
+    } else if kind == "npm" {
+        for k in ["engines", "dependencies", "peerDependencies", "devDependencies"] { object(text, "", k, mut deps) }
+        // Bun keeps the versions of a monorepo here, and its packages only say "catalog:".
+        object(text, "workspaces", "catalog", mut deps)
+    } else if kind == "py" && name.ends_with(".txt") {
+        for l in text.lines() { if !l.starts_with("#") && !l.starts_with("-") { deps.push(requirement(l)) } }
+    } else if kind == "py" || kind == "rs" {
+        return toml(text)
+    } else if kind == "go" {
+        for l in text.lines() {
+            if l.contains("// indirect") { continue }
+            let f = l.replace("\t", "").replace("require ", "").trim().split(" ")
+            if f.len() > 1 { deps.push(Dep { name: f[0].clone(), version: f[1].clone() }) }
+        }
+    } else if kind == "rb" {
+        for l in text.replace("'", "\"").lines() {
+            if !l.trim().starts_with("gem ") { continue }
+            let q = l.split("\"")
+            if q.len() < 3 { continue }
+            deps.push(Dep { name: q[1].clone(), version: if q.len() > 3 && q[2].trim() == "," { q[3].clone() } else { "" } })
+        }
+    } else if kind == "net" {
+        for l in text.lines() {
+            if l.contains("<TargetFramework>") { deps.push(Dep { name: "TargetFramework", version: l.split(">")[1].split("<")[0].clone() }) }
+            if l.contains("<Package") { deps.push(Dep { name: quoted_after(l, "Include="), version: quoted_after(l, "Version=") }) }
+        }
+    } else if kind == "image" {
+        for l in text.lines() {
+            let t = l.trim()
+            if !t.starts_with("image:") { continue }
+            deps.push(image(t[6..t.len()]))
+        }
+    }
+    deps
+}
+
+/// `docker.io/library/postgres:16-alpine`: postgres, 16-alpine. In `${DB:-mysql:8}`, the default counts.
+fn image(text: str) -> Dep {
+    let s = text.split(" #")[0].replace("\"", "").replace("'", "").trim().clone()
+    if s.starts_with("$${") && s.ends_with("}") && s.contains(":-") {
+        let start = s.split(":-")[0].len() + 2
+        s = s[start..s.len() - 1].clone()
+    }
+    let path = s.split("@")[0].split("/")
+    let last = path[path.len() - 1].clone()
+    let name = last.split(":")[0].clone()
+    let tag = if name.len() < last.len() { last[name.len() + 1..last.len()].clone() } else { "" }
+    Dep { name, version: if tag.contains("$$") { "" } else { tag } }
+}
+
+/// A label without a version gives way to the same label with one.
+/// `once`: a second version says nothing more. In PHP it is the range of a plugin, next to what is installed.
+fn learn(mut stack: Vec<Dep>, label: str, version: str, once: bool) {
+    for i in 0..stack.len() {
+        if stack[i].name != label { continue }
+        if version.is_empty() || stack[i].version == version || (once && !stack[i].version.is_empty()) { return }
+        if stack[i].version.is_empty() { stack[i].version = version.clone(); return }
+    }
+    stack.push(Dep { name: label.clone(), version: version.clone() })
+}
+
+/// What a manifest says about the stack. Several packages can tell the same label: the first rule wins.
+fn read_stack(all: Vec<Rule>, kind: str, deps: Vec<Dep>, mut stack: Vec<Dep>) {
+    let told: Vec<str> = []
+    for r in all {
+        if r.kind != kind { continue }
+        for d in deps {
+            if !matches(r.pattern, d.name) { continue }
+            let bare = r.label.starts_with("~")
+            let label = if bare { r.label[1..r.label.len()].clone() } else { r.label.clone() }
+            let seen = false
+            for t in told { if t == label { seen = true } }
+            if seen { break }
+            told.push(label.clone())
+            // A version can be a URL, and a URL can hold a token.
+            let v = if d.version.contains("://") { "(url)" } else { d.version.clone() }
+            learn(mut stack, label, if bare || v == "*" || v.ends_with(":") || v.starts_with("workspace:") { "" } else { v }, kind == "php")
+            break
+        }
+    }
+}
+
+fn show_stack(stack: Vec<Dep>) -> str {
+    let out: Vec<str> = []
+    for s in stack { out.push(if s.version.is_empty() { s.name.clone() } else { "${s.name} ${s.version}" }) }
+    std.text.join(out, ", ")
 }
 
 /// Does a path match a pattern? `*` stands for anything, `/` included.
 fn matches(pattern: str, path: str) -> bool {
+    if !pattern.contains("*") { return pattern == path }
     let parts = pattern.split("*")
-    if parts.len() == 1 { return pattern == path }
     let first = parts[0].clone()
     let last = parts[parts.len() - 1].clone()
     if !path.starts_with(first) || !path.ends_with(last) || first.len() + last.len() > path.len() { return false }
@@ -229,18 +368,50 @@ test "the first matching line gives the scope" {
     assert matches("a", "a")
 }
 
-test "read a manifest" {
-    let j = "{\"keywords\": [\"vue\", \"php\"], \"require\": {\"php\" : \"^8.3\", \"sylius/sylius\":\"^2.3\"}}"
-    assert value(j, "php") == "^8.3"
-    assert value(j, "vue") == ""
-    assert value("{\"react\": \"git+https://token@host/x\"}", "react") == "(url)"
-    let stack: Vec<str> = []
-    let tests: Vec<str> = []
-    manifest("composer.json", j, "", mut stack, mut tests)
-    assert std.text.join(stack, ", ") == "PHP ^8.3, Sylius ^2.3"
-    let lock = "{\"packages\": [{\"name\": \"sylius/sylius-x\", \"version\": \"v9\"}, {\"name\": \"sylius/sylius\", \"version\": \"v2.3.4\"}]}"
-    assert installed(lock, "sylius/sylius") == "2.3.4"
-    assert installed(lock, "symfony/console") == ""
+fn stack_of(name: str, text: str, lock: str) -> str {
+    let stack: Vec<Dep> = []
+    let kind = ecosystem(name)
+    read_stack(rules(), kind, dependencies(kind, name, text, lock), mut stack)
+    show_stack(stack)
+}
+
+test "every rule can be used" {
+    for r in rules() {
+        let known = false
+        for k in ["file", "test", "npm", "php", "py", "rs", "go", "rb", "net", "image"] { if k == r.kind { known = true } }
+        assert known
+    }
+    assert rules().len() > 100
+}
+
+test "read composer.json and its lock" {
+    let j = "{\"keywords\": [\"laravel/framework\"], \"require\": {\"php\" : \"^8.3\", \"sylius/sylius\":\"^2.3\", \"stripe/stripe-php\": \"^1\"}}"
+    assert stack_of("composer.json", j, "") == "PHP ^8.3, Sylius ^2.3, Stripe"
+    let lock = "{\"packages\": [{\"name\": \"sylius/sylius-x\", \"version\": \"v9\"}, {\"name\": \"sylius/sylius\", \"version\": \"v2.3.4\", \"authors\": [{\"name\": \"Someone\"}]}, {\"name\": \"symfony/console\", \"version\": \"v7.4.1\"}]}"
+    assert stack_of("composer.json", j, lock) == "PHP ^8.3, Sylius 2.3.4, Symfony 7.4.1, Stripe"
+}
+
+test "read package.json" {
+    assert stack_of("package.json", "{\"scripts\": {\"next\": \"next dev\"}, \"dependencies\": {\"react\": \"git+https://token@host/x\"}}", "") == "React (url)"
+    assert stack_of("package.json", "not json", "") == ""
+    assert stack_of("package.json", "{\"workspaces\": [\"a\"], \"dependencies\": {\"vite\": \"catalog:\"}}", "") == "Vite"
+    assert stack_of("package.json", "{\"workspaces\": {\"catalog\": {\"vite\": \"7.1.4\"}}}", "") == "Vite 7.1.4"
+    assert has_test("{\"scripts\": {\"test\": \"vitest\"}}")
+    assert !has_test("{\"test\": \"x\", \"scripts\": {\"test\": \"echo \\\"Error: no test specified\\\" && exit 1\"}}")
+}
+
+test "read the manifests of the other languages" {
+    assert stack_of("requirements.txt", "# flask\n-r other.txt\nFastAPI[standard]>=0.1 ; python_version > '3'\nredis==5\n", "") == "FastAPI >=0.1, Redis"
+    assert stack_of("pyproject.toml", "[project]\nname = \"flask\"\nkeywords = [\"quart\"]\nrequires-python = \">=3.12\"\ndependencies = [\n  \"django[argon2]>=5\",\n  \"sqlalchemy\",\n]\nx = \"flask\"\n", "") == "Python >=3.12, Django >=5, SQLAlchemy"
+    assert stack_of("pyproject.toml", "[tool.poetry.dependencies]\npython = \"^3.11\"\nflask = { version = \"^3\", extras = [\"async\"] }\n", "") == "Python ^3.11, Flask ^3"
+    assert stack_of("Cargo.toml", "[package]\nname = \"axum\"\n[dependencies]\ntokio = { version = \"1\", features = [\"full\"] }\nratatui.workspace = true\n[dependencies.tauri]\nversion = \"2\"\n", "") == "Tokio 1, Tauri, Ratatui"
+    assert stack_of("go.mod", "module x\n\ngo 1.24\n\nrequire (\n\tgithub.com/spf13/cobra v1.8.0\n\tmodernc.org/sqlite v1.2.0 // indirect\n)\n", "") == "Go 1.24, Cobra v1.8.0"
+    assert stack_of("Gemfile", "source 'https://rubygems.org'\ngem 'rails', '~> 7.1'\ngem \"jekyll\", group: \"x\"\n", "") == "Rails ~> 7.1, Jekyll"
+    assert stack_of("A.csproj", "<TargetFramework>net10.0</TargetFramework>\n<PackageReference Include=\"Jellyfin.Controller\" Version=\"12.1.0\" />", "") == ".NET net10.0, Jellyfin plugin 12.1.0"
+    assert stack_of("compose.yaml", "  db:\n    image: \"docker.io/library/postgres:16-alpine\"\n  c:\n    image: $${X:-mysql:8}\n  r:\n    image: redis:$${V}\n", "") == "PostgreSQL 16-alpine, MySQL 8, Redis"
+}
+
+test "count the languages" {
     assert languages(["a.php", "b/c.php", "d.ts", "README"]) == "PHP, TypeScript"
 }
 
@@ -281,26 +452,35 @@ fn scan(home: str, roots: Vec<str>, base: str) -> u64 needs { std.sys.Fs, std.sy
         for g in found.lines() { if g.ends_with("/.git") { add(mut paths, g[0..g.len() - 5].clone()) } }
     }
     paths.sort()
+    let all = rules()
     let out = "# path\tlast commit\tlanguages\tstack\ttests\n"
     for d in paths {
         let listed = git(d, ["ls-files"])
         let files = listed.lines()
-        let stack: Vec<str> = []
+        let stack: Vec<Dep> = []
         let tests: Vec<str> = []
         for f in files {
             let parts = f.split("/")
             if parts.len() > 3 { continue }
             let name = parts[parts.len() - 1].clone()
-            if name == "phpunit.xml" || name == "phpunit.xml.dist" { add(mut tests, "phpunit") }
-            if name == "conftest.py" || name == "pytest.ini" { add(mut tests, "pytest") }
-            for m in ["composer.json", "package.json", "go.mod", "Cargo.toml", "package.blood", "pyproject.toml", "Makefile", ".platform.app.yaml", "docker-compose.yml", "compose.yaml", "compose.yml"] {
-                if m != name { continue }
-                let lock = if name == "composer.json" { read_or_empty("$d/${f.replace("composer.json", "composer.lock")}") } else { "" }
-                manifest(name, read_or_empty("$d/$f"), lock, mut stack, mut tests)
+            let kind = ecosystem(name)
+            if !kind.is_empty() {
+                let text = read_or_empty("$d/$f")
+                let lock = if kind == "php" { read_or_empty("$d/${f.replace("composer.json", "composer.lock")}") } else { "" }
+                read_stack(all, kind, dependencies(kind, name, text, lock), mut stack)
+                if kind == "php" && has_test(text) { add(mut tests, "composer test") }
+                if kind == "npm" && has_test(text) { add(mut tests, "npm test") }
+            }
+            if name == "Makefile" || name == "justfile" {
+                for l in read_or_empty("$d/$f").lines() { if l.starts_with("test:") { add(mut tests, if name == "Makefile" { "make test" } else { "just test" }) } }
+            }
+            for r in all {
+                if (r.kind != "file" && r.kind != "test") || !matches(r.pattern, if r.pattern.contains("/") { f } else { name }) { continue }
+                if r.kind == "test" { add(mut tests, r.label) } else { learn(mut stack, r.label, "", false) }
             }
         }
         let last = git(d, ["log", "-1", "--format=%cs"]).trim().clone()
-        out = "$out${short(home, d)}\t$last\t${languages(files)}\t${one_line(std.text.join(stack, ", "))}\t${std.text.join(tests, ", ")}\n"
+        out = "$out${short(home, d)}\t$last\t${languages(files)}\t${one_line(show_stack(stack))}\t${std.text.join(tests, ", ")}\n"
     }
     if paths.len() > 0 { write("$base/index.tsv", out)? }
     paths.len()

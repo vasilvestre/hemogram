@@ -1,0 +1,212 @@
+namespace rules;
+
+/// What tells a stack: one rule per line, `kind pattern label`. To teach hemogram something, add a line.
+///
+///   file   a file of the repository, by name, or by path when the pattern has a `/`
+///   test   the same, but the label is a test command
+///   npm php py rs go rb net   a dependency, as its manifest spells it
+///   image  an image of a compose file, without its registry and tag
+///
+/// `*` stands for anything. The version of a dependency follows the label, unless the label starts with `~`:
+/// the version of a Redis client is not the version of Redis.
+///
+/// Where to look when something is missing:
+/// file names in github.com/renovatebot/renovate (lib/modules/manager),
+/// dependency names in github.com/specfy/stack-analyser (src/rules).
+pub const TABLE: str = r#"
+file package.blood           Blood
+file Cargo.toml              Cargo
+file pyproject.toml          Python
+file *requirements*.txt      Python
+file Pipfile                 Python
+file setup.py                Python
+file Gemfile                 Ruby
+file *.gemspec               Ruby
+file *.csproj                .NET
+file *.fsproj                .NET
+file pom.xml                 Maven
+file build.gradle*           Gradle
+file mix.exs                 Elixir
+file pubspec.y*ml            Dart
+file Package.swift           Swift
+file deno.json*              Deno
+file bun.lock*               Bun
+file build.zig               Zig
+file CMakeLists.txt          CMake
+file Dockerfile*             Docker
+file *.Dockerfile            Docker
+file Containerfile           Docker
+file compose*.y*ml           Docker Compose
+file docker-compose*.y*ml    Docker Compose
+file Chart.yaml              Helm
+file *.tf                    Terraform
+file *.tofu                  OpenTofu
+file ansible.cfg             Ansible
+file flake.nix               Nix
+file wrangler.toml           Cloudflare Workers
+file wrangler.json*          Cloudflare Workers
+file .platform.app.yaml      Platform.sh
+file *.upsun/config.y*ml     Upsun
+file vercel.json             Vercel
+file netlify.toml            Netlify
+file fly.toml                Fly.io
+file Caddyfile*              Caddy
+file .upptimerc.yml          Upptime
+
+test go.mod                  go test ./...
+test Cargo.toml              cargo test
+test package.blood           blood test
+test phpunit.xml*            phpunit
+test behat.y*ml*             behat
+test phpspec.y*ml*           phpspec
+test conftest.py             pytest
+test pytest.ini              pytest
+test playwright.config.*     playwright test
+test *Test*.csproj           dotnet test
+
+php php                      PHP
+php sylius/sylius            Sylius
+php symfony/framework-bundle Symfony
+php symfony/runtime          Symfony
+php symfony/console          Symfony
+php laravel/framework        Laravel
+php api-platform/core        API Platform
+php api-platform/symfony     API Platform
+php doctrine/orm             Doctrine
+php easycorp/easyadmin-bundle EasyAdmin
+php sonata-project/admin-bundle Sonata
+php shopware/core            Shopware
+php prestashop/prestashop    PrestaShop
+php magento/product-*        Magento
+php drupal/core*             Drupal
+php roots/wordpress          WordPress
+php stripe/stripe-php        ~Stripe
+php mollie/mollie-api-php    ~Mollie
+php sentry/sentry            ~Sentry
+php elasticsearch/elasticsearch ~Elasticsearch
+php opensearch-project/opensearch-php ~OpenSearch
+php meilisearch/meilisearch-php ~Meilisearch
+php algolia/algoliasearch-client-php ~Algolia
+php predis/predis            ~Redis
+php snc/redis-bundle         ~Redis
+php php-amqplib/php-amqplib  ~RabbitMQ
+
+npm node                     Node
+npm vscode                   VS Code extension
+npm react                    React
+npm react-native             React Native
+npm expo                     Expo
+npm next                     Next.js
+npm vue                      Vue
+npm nuxt                     Nuxt
+npm svelte                   Svelte
+npm @sveltejs/kit            SvelteKit
+npm @angular/core            Angular
+npm solid-js                 Solid
+npm astro                    Astro
+npm @remix-run/react         Remix
+npm @docusaurus/core         Docusaurus
+npm vitepress                VitePress
+npm @slidev/cli              Slidev
+npm @hotwired/stimulus       Stimulus
+npm electron                 Electron
+npm @tauri-apps/api          Tauri
+npm express                  Express
+npm fastify                  Fastify
+npm hono                     Hono
+npm @nestjs/core             NestJS
+npm vite                     Vite
+npm @symfony/webpack-encore  Webpack Encore
+npm typescript               TypeScript
+npm tailwindcss              Tailwind
+npm storybook                Storybook
+npm @playwright/test         Playwright
+npm @modelcontextprotocol/*  MCP
+npm @opencode-ai/plugin      OpenCode plugin
+npm @opencode/plugin         OpenCode plugin
+npm @vasilvestre/opencode-plugin-kit ~OpenCode plugin
+npm @cloudflare/workers-types ~Cloudflare Workers
+npm prisma                   Prisma
+npm drizzle-orm              Drizzle
+npm @supabase/supabase-js    ~Supabase
+npm pg                       ~PostgreSQL
+npm mysql2                   ~MySQL
+npm mongoose                 ~MongoDB
+npm redis                    ~Redis
+npm ioredis                  ~Redis
+npm better-sqlite3           ~SQLite
+npm stripe                   ~Stripe
+npm @stripe/*                ~Stripe
+npm @sentry/*                ~Sentry
+
+py python                    Python
+py django                    Django
+py flask                     Flask
+py quart                     Quart
+py fastapi                   FastAPI
+py streamlit                 Streamlit
+py homeassistant             Home Assistant
+py pytest-homeassistant-custom-component ~Home Assistant
+py sqlalchemy                SQLAlchemy
+py torch                     PyTorch
+py langchain*                ~LangChain
+py langgraph                 LangGraph
+py mcp                       MCP
+py psycopg*                  ~PostgreSQL
+py pymysql                   ~MySQL
+py redis                     ~Redis
+py valkey                    ~Valkey
+py elasticsearch             ~Elasticsearch
+py opensearch-py             ~OpenSearch
+py stripe                    ~Stripe
+py sentry-sdk                ~Sentry
+
+rs tokio                     Tokio
+rs axum                      Axum
+rs actix-web                 Actix
+rs tauri                     Tauri
+rs bevy                      Bevy
+rs ratatui                   Ratatui
+rs rmcp                      MCP
+rs rusqlite                  ~SQLite
+rs sqlx                      SQLx
+
+go go                        Go
+go github.com/gin-gonic/gin  Gin
+go github.com/labstack/echo* Echo
+go github.com/spf13/cobra    Cobra
+go github.com/charmbracelet/bubbletea* Bubble Tea
+go github.com/modelcontextprotocol/go-sdk MCP
+go modernc.org/sqlite        ~SQLite
+go github.com/mattn/go-sqlite3 ~SQLite
+go github.com/jackc/pgx*     ~PostgreSQL
+go k8s.io/client-go          ~Kubernetes
+
+rb rails                     Rails
+rb jekyll                    Jekyll
+rb sinatra                   Sinatra
+
+net TargetFramework          .NET
+net Microsoft.EntityFrameworkCore EF Core
+net Jellyfin.Controller      Jellyfin plugin
+
+image postgres*              PostgreSQL
+image postgis                PostgreSQL
+image pgvector               PostgreSQL
+image mysql*                 MySQL
+image mariadb*               MariaDB
+image mongo                  MongoDB
+image redis*                 Redis
+image valkey*                Valkey
+image elasticsearch*         Elasticsearch
+image opensearch             OpenSearch
+image meilisearch            Meilisearch
+image typesense              Typesense
+image rabbitmq*              RabbitMQ
+image varnish*               Varnish
+image traefik                Traefik
+image frankenphp             FrankenPHP
+image keycloak*              Keycloak
+image minio                  MinIO
+image ollama                 Ollama
+"#
