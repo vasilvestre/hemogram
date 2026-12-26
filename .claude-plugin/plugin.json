@@ -1,0 +1,9 @@
+{
+  "name": "hemogram",
+  "version": "0.1.0",
+  "description": "Lets Claude look up your other local repositories with the hemogram command.",
+  "author": { "name": "vasilvestre", "url": "https://github.com/vasilvestre" },
+  "homepage": "https://github.com/vasilvestre/hemogram",
+  "repository": "https://github.com/vasilvestre/hemogram",
+  "license": "MIT"
+}

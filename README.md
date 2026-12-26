@@ -7,7 +7,7 @@ languages, stack, versions, test commands, last commit. The agent reads the line
 
 ```console
 $ hemogram sylius
-# path | last commit | languages | stack | tests | note from the user. The repository wins.
+# path | last commit | languages | stack | tests | note from the user. Read from the manifests at the last scan.
 work/acme/shop | 2026-12-08 | PHP, Twig, JavaScript | PHP ^8.3, Sylius 2.3.4, Symfony 7.4.24 | make test, phpunit | live, two sites
 ```
 
@@ -57,11 +57,23 @@ The output says how many projects were left out. This cuts noise; it does not pr
 
 ## Tell your agents
 
-For `CLAUDE.md` or `AGENTS.md`:
+The repository is also a plugin, for Claude Code and for OpenCode v2. Nothing to add to `CLAUDE.md` or `AGENTS.md`.
+Both need the `hemogram` command in the `PATH`.
 
-> Before searching across projects, run `hemogram . <words>`. If the current project has no note, you may ask the user once,
-> at the end of the task, what it is for and whether it is still alive, and save the answer with `hemogram note . "<answer>"`.
-> If they skip the question, do not ask again.
+Claude Code:
+
+```
+/plugin install hemogram --marketplace vasilvestre/hemogram
+```
+
+OpenCode:
+
+```sh
+opencode plugin add github:vasilvestre/hemogram
+```
+
+Both add the same [skill](skills/hemogram/SKILL.md). It tells the agent when to use the command, and to ask you for a note
+at most once. The OpenCode plugin also adds one line to the instructions, because some models see a skill and do not open it.
 
 ## Limits
 
@@ -71,7 +83,7 @@ For `CLAUDE.md` or `AGENTS.md`:
 
 ## Release
 
-Change `VERSION` in `src/app.blood`, commit, then push the tag `vX.Y.Z`. The workflow builds, tests and publishes the archives.
+Change `VERSION` in `src/app.blood` and the version in `package.json` and `.claude-plugin/plugin.json`, commit, then push the tag `vX.Y.Z`. The workflow builds, tests and publishes the archives.
 
 ## License
 

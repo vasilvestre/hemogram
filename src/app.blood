@@ -313,7 +313,7 @@ fn list(home: str, base: str, args: Vec<str>, missing: bool) -> str needs { std.
     let notes = read_ours("$base/notes.tsv")?
     let index = read_ours("$base/index.tsv")?
     if index.is_empty() { return "No index yet. Run: hemogram scan ROOT\n" }
-    let out = "# path | last commit | languages | stack | tests | note from the user. The repository wins.\n"
+    let out = "# path | last commit | languages | stack | tests | note from the user. Read from the manifests at the last scan.\n"
     let hidden = 0u64
     for l in index.lines() {
         if l.is_empty() || l.starts_with("#") { continue }

@@ -37,6 +37,7 @@ jobs:
           dirname "$(find "$RUNNER_TEMP/blood" -type f -name blood -perm -u+x | head -1)" >> "$GITHUB_PATH"
           rm blood.tar.gz
       - run: blood test
+      - run: npm test
       - run: blood build app.main --release --target ${{ matrix.target }} -o ./hemogram
       - run: .github/smoke.sh ./hemogram
       - name: The binary says the version of the tag

@@ -20,5 +20,6 @@ jobs:
           version: 0.0.22
       - run: blood check
       - run: blood test
+      - run: npm test
       - run: blood build app.main -o ./hemogram
       - run: .github/smoke.sh ./hemogram

@@ -1,0 +1,12 @@
+{
+  "name": "hemogram",
+  "description": "hemogram for Claude Code",
+  "owner": { "name": "vasilvestre" },
+  "plugins": [
+    {
+      "name": "hemogram",
+      "source": "./",
+      "description": "Lets Claude look up your other local repositories with the hemogram command."
+    }
+  ]
+}
