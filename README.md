@@ -15,12 +15,13 @@ It reads your repositories and never writes in them. It does not use the network
 
 ## Install
 
-You need Linux, git and Blood 0.0.22.
+You need Linux and git. The [releases](https://github.com/vasilvestre/hemogram/releases) have a static binary for x64 and arm64:
 
 ```sh
-git clone https://github.com/vasilvestre/hemogram && cd hemogram
-blood build --release -o hemogram
+curl -fsSL https://github.com/vasilvestre/hemogram/releases/latest/download/hemogram-linux-x64.tar.gz | tar -xz hemogram
 ```
+
+Or build it with Blood 0.0.22: clone this repository, then `blood build --release -o hemogram`.
 
 Put `hemogram` in your `PATH`, then run `hemogram scan ~/projects`. Run it again when you like, or every day from a timer.
 Each scan replaces the index, so name all your folders in one command.
@@ -67,6 +68,10 @@ For `CLAUDE.md` or `AGENTS.md`:
 - Repositories up to four folders below a root. Worktrees and submodules are left out.
 - Manifests at the top of a repository or one folder down.
 - PHP packages show the installed version, from `composer.lock`. The others show the version asked for.
+
+## Release
+
+Change `VERSION` in `src/app.blood`, commit, then push the tag `vX.Y.Z`. The workflow builds, tests and publishes the archives.
 
 ## License
 

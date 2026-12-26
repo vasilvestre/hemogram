@@ -1,0 +1,68 @@
+name: release
+
+# A tag vX.Y.Z builds hemogram for Linux x64 and arm64 and publishes the archives.
+# Started by hand, it builds and checks them, and publishes nothing.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      matrix:
+        include:
+          - { name: linux-x64, os: ubuntu-24.04, target: x86_64-linux-musl }
+          - { name: linux-arm64, os: ubuntu-24.04-arm, target: aarch64-linux-musl }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      # Static binaries: they run on any distribution.
+      - run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends clang lld musl-dev
+      - if: matrix.name != 'linux-arm64'
+        uses: anomalyco/blood/.github/actions/setup-blood@0d07ddcf89721ce27cff19f8a346029fc0f28937
+        with:
+          version: 0.0.22
+      # Fetched by hand on arm64, as pearl does.
+      - if: matrix.name == 'linux-arm64'
+        run: |
+          curl -fsSLo blood.tar.gz https://github.com/anomalyco/blood/releases/download/v0.0.22/blood-0.0.22-linux-arm64.tar.gz
+          echo "2a40114ff137097ea3910351f8859762712af567d5d4387ccf92ed15071da468  blood.tar.gz" | sha256sum -c
+          mkdir -p "$RUNNER_TEMP/blood" && tar -xzf blood.tar.gz -C "$RUNNER_TEMP/blood"
+          dirname "$(find "$RUNNER_TEMP/blood" -type f -name blood -perm -u+x | head -1)" >> "$GITHUB_PATH"
+          rm blood.tar.gz
+      - run: blood test
+      - run: blood build app.main --release --target ${{ matrix.target }} -o ./hemogram
+      - run: .github/smoke.sh ./hemogram
+      - name: The binary says the version of the tag
+        run: |
+          got=$(./hemogram --version)
+          echo "$got"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then test "$got" = "hemogram ${GITHUB_REF_NAME#v}"; fi
+      - run: tar -czf hemogram-${{ matrix.name }}.tar.gz hemogram LICENSE README.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hemogram-${{ matrix.name }}
+          path: hemogram-${{ matrix.name }}.tar.gz
+          if-no-files-found: error
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: hemogram-*
+          merge-multiple: true
+      - run: sha256sum hemogram-*.tar.gz > SHA256SUMS.txt
+      - run: gh release create "$GITHUB_REF_NAME" hemogram-*.tar.gz SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

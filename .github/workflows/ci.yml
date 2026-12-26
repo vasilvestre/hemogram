@@ -1,0 +1,24 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      # Blood's own setup action, at the commit of its v0.0.22 tag. It checks the download's SHA-256.
+      - uses: anomalyco/blood/.github/actions/setup-blood@0d07ddcf89721ce27cff19f8a346029fc0f28937
+        with:
+          version: 0.0.22
+      - run: blood check
+      - run: blood test
+      - run: blood build app.main -o ./hemogram
+      - run: .github/smoke.sh ./hemogram

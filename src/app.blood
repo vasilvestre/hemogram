@@ -7,6 +7,7 @@ namespace app;
 // ponytail: every scan reads everything (0.6 s for 90 repositories). If that gets slow, compare HEAD first.
 // ponytail: scopes cut noise, they are not a security barrier: the index is a plain file.
 
+const VERSION: str = "0.1.0"
 const TIMEOUT: u64 = 20000000000
 
 fn usage() -> str {
@@ -342,6 +343,8 @@ pub fn main() fails { std.sys.IoError, std.Malformed } {
         for i in 1..args.len() { rest.push(args[i].clone()) }
         if command == "help" || command == "-h" || command == "--help" {
             std.sys.Stdio.write_out(usage())?
+        } else if command == "--version" {
+            std.sys.Stdio.write_out("hemogram $VERSION\n")?
         } else if (command == "scan" && rest.len() < 1) || (command == "note" && rest.len() < 2) {
             std.sys.Stdio.eprintln(usage())
             std.sys.Process.exit(2)
