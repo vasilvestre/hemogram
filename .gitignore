@@ -1,0 +1,6 @@
+/hemogram
+.blood/
+# Private data, should HEMOGRAM_DIR ever point here.
+index.tsv
+notes.tsv
+scopes

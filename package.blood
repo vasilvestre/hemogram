@@ -1,0 +1,1 @@
+Package { name: "hemogram", entry: "app.main" }
