@@ -33,6 +33,7 @@ Each scan replaces the index, so name all your folders in one command.
 | `hemogram scan ROOT..` | Rebuild the index from the repositories under these folders |
 | `hemogram [DIR] [WORDS..]` | List the projects visible from `DIR` that match every word |
 | `hemogram missing [DIR]` | List the visible projects that have no note |
+| `hemogram review [DIR]` | For you: every scope under `DIR`, projects without a note, clones of one repository, no origin, gone folders |
 | `hemogram note DIR TEXT` | Add or replace the note of a project |
 
 `DIR` is `.`, `..` or anything with a `/`.
