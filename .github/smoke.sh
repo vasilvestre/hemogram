@@ -22,5 +22,10 @@ cat out
 grep -q '^work/acme/shop .*Docker, React ^19.0.0 | npm test | still alive$' out
 grep -q '^oss/tool ' out
 if grep -q globex out; then echo "a neighbour leaked"; exit 1; fi
+"$bin" review "$work" > all
+cat all
+grep -q '^## No note: work/globex$' all
+if grep -q '^work/acme/shop |' all; then echo "a project with a note was listed"; exit 1; fi
+test "$(grep -A9 '^## No origin' all | grep -c shop)" = 2
 if "$bin" ./missing-folder 2> /dev/null; then echo "a missing folder was accepted"; exit 1; fi
 if "$bin" react --all 2> /dev/null; then echo "an unknown option was accepted"; exit 1; fi

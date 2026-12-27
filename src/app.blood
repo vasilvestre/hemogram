@@ -14,6 +14,7 @@ fn usage() -> str {
     "hemogram scan ROOT..        rebuild the index from the repositories under these folders
 hemogram [DIR] [WORDS..]    list the projects visible from DIR that match every word
 hemogram missing [DIR]      list the visible projects that have no note
+hemogram review [DIR]       everything to sort out under DIR, in every scope: for you, not for an agent at work
 hemogram note DIR TEXT      add or replace the note of a project
 
 DIR is `.`, `..` or anything with a `/`. It defaults to the current folder.
@@ -403,6 +404,21 @@ test "the first matching line gives the scope" {
     assert matches("a", "a")
 }
 
+/// `git@host:me/tool.git` and `https://token@host/me/tool`: me/tool. Never the rest, which can hold a token.
+fn origin_name(url: str) -> str {
+    let parts = url.trim().replace(":", "/").split("/")
+    if parts.len() < 2 { return "" }
+    let last = parts[parts.len() - 1].clone()
+    let name = if last.ends_with(".git") { last[0..last.len() - 4].clone() } else { last }
+    "${parts[parts.len() - 2]}/$name"
+}
+
+test "the name of an origin holds no secret" {
+    assert origin_name("git@github.com:me/tool.git\n") == "me/tool"
+    assert origin_name("https://user:token@host.org/me/tool") == "me/tool"
+    assert origin_name("") == ""
+}
+
 fn stack_of(name: str, text: str, lock: str) -> str {
     let stack: Vec<Dep> = []
     let kind = ecosystem(name)
@@ -554,6 +570,53 @@ fn list(home: str, base: str, args: Vec<str>, missing: bool) -> str needs { std.
     out
 }
 
+/// The owner's view: a scope hides its neighbours from an agent at work, not from the one who files them.
+fn review(home: str, base: str, dir: str) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed } {
+    let root = folder(dir)?
+    let scopes = read_ours("$base/scopes")?
+    let notes = read_ours("$base/notes.tsv")?
+    let index = read_ours("$base/index.tsv")?
+    if index.is_empty() { return "No index yet. Run: hemogram scan ROOT\n" }
+    let bare: Vec<str> = [] // scope, tab, line
+    let origins: Vec<str> = [] // origin, tab, path
+    let alone = ""
+    let gone = ""
+    let total = 0u64
+    for l in index.lines() {
+        if l.is_empty() || l.starts_with("#") { continue }
+        let c = l.split("\t")
+        if c.len() < 5 { continue }
+        let full = if c[0].starts_with("/") { c[0].clone() } else { "$home/${c[0]}" }
+        if full != root && !full.starts_with("$root/") { continue }
+        if !std.sys.Fs.exists(full)? { gone = "$gone${c[0]}\n"; continue }
+        total = total + 1
+        let scope = scope_of(scopes, c[0])
+        if note_of(notes, c[0]).is_empty() { bare.push("${if scope.is_empty() { "no scope" } else { scope }}\t${c[0]} | ${c[1]} | ${c[2]} | ${c[3]}") }
+        let origin = origin_name(git(full, ["remote", "get-url", "origin"]))
+        if origin.is_empty() { alone = "$alone${c[0]}\n" } else { origins.push("$origin\t${c[0]}") }
+    }
+    bare.sort()
+    origins.sort()
+    let out = "# $total projects under ${short(home, root)}, ${bare.len()} without a note\n"
+    let last = ""
+    for b in bare {
+        let f = b.split("\t")
+        if f[0] != last { out = "$out\n## No note: ${f[0]}\n"; last = f[0].clone() }
+        out = "$out${f[1]}\n"
+    }
+    let twice = ""
+    for i in 0..origins.len() {
+        let f = origins[i].split("\t")
+        let before = i > 0 && origins[i - 1].starts_with("${f[0]}\t")
+        let after = i + 1 < origins.len() && origins[i + 1].starts_with("${f[0]}\t")
+        if before || after { twice = "$twice${f[0]}: ${f[1]}\n" }
+    }
+    if !twice.is_empty() { out = "$out\n## Same origin, several clones\n$twice" }
+    if !alone.is_empty() { out = "$out\n## No origin, maybe on this machine only\n$alone" }
+    if !gone.is_empty() { out = "$out\n## In the index but gone, scan again\n$gone" }
+    out
+}
+
 pub fn main() fails { std.sys.IoError, std.Malformed } {
     provide { std.sys.Host } {
         let args = std.os.args()
@@ -581,6 +644,8 @@ pub fn main() fails { std.sys.IoError, std.Malformed } {
             std.sys.Fs.make_dir_all(base)?
             let path = "$base/notes.tsv"
             write(path, with_note(read_ours(path)?, project_of(home, rest[0])?, std.text.join(words, " ")))?
+        } else if command == "review" {
+            std.sys.Stdio.write_out(review(home, base, if rest.len() > 0 { rest[0].clone() } else { "." })?)?
         } else if command == "missing" {
             std.sys.Stdio.write_out(list(home, base, rest, true)?)?
         } else {
