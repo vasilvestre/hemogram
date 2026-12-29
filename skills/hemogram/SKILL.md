@@ -30,6 +30,7 @@ Read it to know where a project lives instead of looping over `git remote` or `g
   Say how many were left out if it matters. Do not go around it by reading the index file or running from another folder.
 
 If the command is missing or there is no index, say so and search the usual way. Do not install it or scan without the user's word.
+Do not run `hemogram update` without the user's word.
 
 ## Notes
 

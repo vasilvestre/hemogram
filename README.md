@@ -13,7 +13,7 @@ work/acme/shop | 2026-12-08 | PHP, Twig, JavaScript | PHP ^8.3, Sylius 2.3.4, Sy
 
 The origin is the host and repository of `origin`, for example `github.com/acme/shop`. It is empty when there is no origin.
 
-It reads your repositories and never writes in them. A scan does not use the network. `hemogram review` asks each origin whether it still answers; a private repository you cannot access fails that check too.
+It reads your repositories and never writes in them. A scan does not use the network. `hemogram review` asks each origin whether it still answers; a private repository you cannot access fails that check too. `hemogram update` downloads the latest release.
 
 ## Install
 
@@ -28,6 +28,8 @@ Or build it with Blood 0.0.25: clone this repository, then `blood build --releas
 Put `hemogram` in your `PATH`, then run `hemogram scan ~/projects`. Run it again when you like, or every day from a timer.
 Each scan replaces the index, so name all your folders in one command.
 
+To install a newer release, run `hemogram update`. It downloads the latest release for your machine, checks its SHA-256, and replaces the binary.
+
 ## Use
 
 | Command | What it does |
@@ -37,6 +39,7 @@ Each scan replaces the index, so name all your folders in one command.
 | `hemogram missing [DIR]` | List the visible projects that have no note |
 | `hemogram review [DIR]` | For you: every scope under `DIR`, projects without a note, clones of one repository, no origin, origins that do not answer, gone folders |
 | `hemogram note DIR TEXT` | Add or replace the note of a project |
+| `hemogram update` | Replace the binary with the latest release |
 
 `DIR` is `.`, `..` or anything with a `/`.
 

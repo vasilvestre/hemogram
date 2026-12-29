@@ -7,7 +7,7 @@ namespace app;
 // ponytail: every scan reads everything (0.4 s for 90 repositories). If that gets slow, compare HEAD first.
 // ponytail: scopes cut noise, they are not a security barrier: the index is a plain file.
 
-const VERSION: str = "0.4.0"
+const VERSION: str = "0.5.0"
 const TIMEOUT: u64 = 20000000000
 const REMOTE_TIMEOUT: u64 = 5000000000
 
@@ -17,6 +17,7 @@ hemogram [DIR] [WORDS..]    list the projects visible from DIR that match every 
 hemogram missing [DIR]      list the visible projects that have no note
 hemogram review [DIR]       everything to sort out under DIR, in every scope: for you, not for an agent at work
 hemogram note DIR TEXT      add or replace the note of a project
+hemogram update             replace this binary with the latest release
 
 DIR is `.`, `..` or anything with a `/`. It defaults to the current folder.
 Data: ~/.config/hemogram, or $$HEMOGRAM_DIR.
@@ -453,6 +454,84 @@ fn origin_answers(dir: str) -> bool needs { std.sys.Process } {
     try { std.sys.Process.run(cmd)?; true } catch { std.sys.IoError { .. } => false, std.sys.Nonzero { .. } => false }
 }
 
+/// Runs a command in `dir` and says whether it exited zero. TIMEOUT kills a stuck one.
+fn succeeds(dir: str, program: str, args: Vec<str>) -> bool needs { std.sys.Process } {
+    let cmd = std.sys.command(program)
+    if !dir.is_empty() { std.sys.in_dir(mut cmd, dir.clone()) }
+    for a in args { std.sys.arg(mut cmd, a.clone()) }
+    std.sys.timeout(mut cmd, TIMEOUT)
+    try { std.sys.Process.run(cmd)?; true } catch { std.sys.IoError { .. } => false, std.sys.Nonzero { .. } => false }
+}
+
+/// The release tag at the end of the releases/latest redirect URL. Empty when there is none.
+fn tag_of(url: str) -> str {
+    let parts = url.trim().split("/")
+    if parts.len() == 0 { return "" }
+    let last = parts[parts.len() - 1].clone()
+    if last.starts_with("v") { last } else { "" }
+}
+
+/// The release archive for this machine. Empty when there is none.
+fn asset_of(machine: str) -> str {
+    if machine == "x86_64" { "hemogram-linux-x64.tar.gz" } else if machine == "aarch64" || machine == "arm64" { "hemogram-linux-arm64.tar.gz" } else { "" }
+}
+
+test "the update picks the right release archive" {
+    assert tag_of("https://github.com/vasilvestre/hemogram/releases/tag/v0.4.0\n") == "v0.4.0"
+    assert tag_of("https://github.com/vasilvestre/hemogram/releases/latest") == ""
+    assert tag_of("") == ""
+    assert asset_of("x86_64") == "hemogram-linux-x64.tar.gz"
+    assert asset_of("arm64") == "hemogram-linux-arm64.tar.gz"
+    assert asset_of("riscv64") == ""
+}
+
+/// The path of this running binary, or empty. `$PPID` is the hemogram process that started the shell.
+fn self_exe() -> str needs { std.sys.Process } {
+    output("sh", ["-c", "readlink -f /proc/$$PPID/exe"]).trim().clone()
+}
+
+/// Replaces the binary with the latest release, the archive the README installs.
+fn update(exe: str) -> str needs { std.sys.Fs, std.sys.Process } {
+    let tmp = output("mktemp", ["-d"]).trim().clone()
+    if tmp.is_empty() { return "update: cannot make a temporary folder.\n" }
+    let answer = update_in(exe, tmp.clone())
+    succeeds("", "rm", ["-rf", tmp])
+    answer
+}
+
+fn update_in(exe: str, tmp: str) -> str needs { std.sys.Fs, std.sys.Process } {
+    let base = "https://github.com/vasilvestre/hemogram/releases/latest/download"
+    let page = output("curl", ["-fsSL", "-o", "/dev/null", "-w", "%{url_effective}", "https://github.com/vasilvestre/hemogram/releases/latest"])
+    let latest = tag_of(page)
+    if latest.is_empty() { return "update: cannot reach GitHub. Check the network and try again.\n" }
+    if latest == "v$VERSION" { return "hemogram $VERSION is the latest.\n" }
+    let machine = output("uname", ["-m"]).trim().clone()
+    let asset = asset_of(machine)
+    if asset.is_empty() { return "update: no release archive for $machine.\n" }
+    if !succeeds("", "curl", ["-fsSL", "-o", "$tmp/$asset", "$base/$asset"]) || !succeeds("", "curl", ["-fsSL", "-o", "$tmp/SHA256SUMS.txt", "$base/SHA256SUMS.txt"]) {
+        return "update: cannot download hemogram ${latest[1..latest.len()]}.\n"
+    }
+    if !succeeds(tmp, "sha256sum", ["-c", "--ignore-missing", "--status", "SHA256SUMS.txt"]) {
+        return "update: the download does not match SHA256SUMS.txt. Nothing was changed.\n"
+    }
+    if !succeeds(tmp.clone(), "tar", ["-xzf", "$tmp/$asset", "-C", tmp.clone(), "hemogram"]) {
+        return "update: cannot unpack $asset. Nothing was changed.\n"
+    }
+    let copied = false
+    try {
+        std.sys.Fs.write("$exe.new", std.sys.Fs.read("$tmp/hemogram")?)?
+        copied = true
+    } catch { std.sys.IoError { .. } => {} }
+    if copied {
+        copied = succeeds("", "chmod", ["755", "$exe.new"])
+        if copied {
+            try { std.sys.Fs.rename("$exe.new", exe)? } catch { std.sys.IoError { .. } => { copied = false } }
+        }
+    }
+    if !copied { return "update: cannot write $exe. Reinstall hemogram from the README.\n" }
+    "hemogram ${latest[1..latest.len()]} installed in $exe.\n"
+}
+
 fn stack_of(name: str, text: str, lock: str) -> str {
     let stack: Vec<Dep> = []
     let kind = ecosystem(name)
@@ -689,6 +768,13 @@ pub fn main() fails { std.sys.IoError, std.Malformed } {
             write(path, with_note(read_ours(path)?, project_of(home, rest[0])?, std.text.join(words, " ")))?
         } else if command == "review" {
             std.sys.Stdio.write_out(review(home, base, if rest.len() > 0 { rest[0].clone() } else { "." })?)?
+        } else if command == "update" {
+            let exe = self_exe()
+            if exe.is_empty() {
+                std.sys.Stdio.write_out("update: cannot find the running binary.\n")?
+            } else {
+                std.sys.Stdio.write_out(update(exe))?
+            }
         } else if command == "missing" {
             std.sys.Stdio.write_out(list(home, base, rest, true)?)?
         } else {
