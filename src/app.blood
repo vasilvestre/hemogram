@@ -7,8 +7,9 @@ namespace app;
 // ponytail: every scan reads everything (0.4 s for 90 repositories). If that gets slow, compare HEAD first.
 // ponytail: scopes cut noise, they are not a security barrier: the index is a plain file.
 
-const VERSION: str = "0.3.0"
+const VERSION: str = "0.4.0"
 const TIMEOUT: u64 = 20000000000
+const REMOTE_TIMEOUT: u64 = 5000000000
 
 fn usage() -> str {
     "hemogram scan ROOT..        rebuild the index from the repositories under these folders
@@ -413,10 +414,43 @@ fn origin_name(url: str) -> str {
     "${parts[parts.len() - 2]}/$name"
 }
 
+/// `host/me/tool` when the origin names a host, and me/tool for a local path.
+fn remote_name(url: str) -> str {
+    let s = url.trim().clone()
+    let name = origin_name(s.clone())
+    if name.is_empty() { return "" }
+    if s.contains("://") {
+        let after = s.split("://")[1].clone()
+        let authority = after.split("/")[0].clone()
+        let at = authority.split("@")
+        let host = at[at.len() - 1].clone()
+        if !host.is_empty() { return "$host/$name" }
+    } else if s.contains("@") && s.contains(":") {
+        let at = s.split("@")
+        let colon = at[at.len() - 1].split(":")
+        if colon.len() > 1 && !colon[0].is_empty() { return "${colon[0]}/$name" }
+    }
+    name
+}
+
 test "the name of an origin holds no secret" {
     assert origin_name("git@github.com:me/tool.git\n") == "me/tool"
     assert origin_name("https://user:token@host.org/me/tool") == "me/tool"
     assert origin_name("") == ""
+    assert remote_name("git@github.com:me/tool.git\n") == "github.com/me/tool"
+    assert remote_name("https://user:token@host.org/me/tool") == "host.org/me/tool"
+    assert remote_name("file:///tmp/x/remote.git") == "x/remote"
+    assert remote_name("/tmp/x/remote.git") == "x/remote"
+    assert remote_name("") == ""
+}
+
+/// Does the origin still answer? Any host, with the credentials git already has.
+/// A private repository without access fails too: only an answer proves it exists.
+fn origin_answers(dir: str) -> bool needs { std.sys.Process } {
+    let cmd = std.sys.command("git")
+    for a in ["-C", dir.clone(), "-c", "core.fsmonitor=false", "ls-remote", "--quiet", "origin"] { std.sys.arg(mut cmd, a.clone()) }
+    std.sys.timeout(mut cmd, REMOTE_TIMEOUT)
+    try { std.sys.Process.run(cmd)?; true } catch { std.sys.IoError { .. } => false, std.sys.Nonzero { .. } => false }
 }
 
 fn stack_of(name: str, text: str, lock: str) -> str {
@@ -509,7 +543,7 @@ fn scan(home: str, roots: Vec<str>, base: str) -> u64 needs { std.sys.Fs, std.sy
     }
     paths.sort()
     let all = rules()
-    let out = "# path\tlast commit\tlanguages\tstack\ttests\n"
+    let out = "# path\tlast commit\tlanguages\tstack\ttests\torigin\n"
     for d in paths {
         let listed = git(d, ["ls-files"])
         let files = listed.lines()
@@ -537,7 +571,8 @@ fn scan(home: str, roots: Vec<str>, base: str) -> u64 needs { std.sys.Fs, std.sy
             }
         }
         let last = git(d, ["log", "-1", "--format=%cs"]).trim().clone()
-        out = "$out${short(home, d)}\t$last\t${languages(all, files)}\t${one_line(show_stack(stack))}\t${std.text.join(tests, ", ")}\n"
+        let origin = one_line(remote_name(git(d, ["remote", "get-url", "origin"])))
+        out = "$out${short(home, d)}\t$last\t${languages(all, files)}\t${one_line(show_stack(stack))}\t${std.text.join(tests, ", ")}\t$origin\n"
     }
     if paths.len() > 0 { write("$base/index.tsv", out)? }
     paths.len()
@@ -550,7 +585,7 @@ fn list(home: str, base: str, args: Vec<str>, missing: bool) -> str needs { std.
     let notes = read_ours("$base/notes.tsv")?
     let index = read_ours("$base/index.tsv")?
     if index.is_empty() { return "No index yet. Run: hemogram scan ROOT\n" }
-    let out = "# path | last commit | languages | stack | tests | note from the user. Read from the manifests at the last scan.\n"
+    let out = "# path | last commit | languages | stack | tests | origin | note from the user. Read from the manifests at the last scan.\n"
     let hidden = 0u64
     for l in index.lines() {
         if l.is_empty() || l.starts_with("#") { continue }
@@ -559,7 +594,8 @@ fn list(home: str, base: str, args: Vec<str>, missing: bool) -> str needs { std.
         if !visible(scope_of(scopes, c[0]), viewer) { hidden = hidden + 1; continue }
         let note = note_of(notes, c[0])
         if missing && !note.is_empty() { continue }
-        let line = "${c[0]} | ${c[1]} | ${c[2]} | ${c[3]} | ${c[4]} | $note"
+        let origin = if c.len() > 5 { c[5].clone() } else { "" }
+        let line = "${c[0]} | ${c[1]} | ${c[2]} | ${c[3]} | ${c[4]} | $origin | $note"
         let keep = true
         for i in (if has_dir { 1u64 } else { 0u64 })..args.len() {
             if !lowercase(line).contains(lowercase(args[i])) { keep = false }
@@ -571,7 +607,7 @@ fn list(home: str, base: str, args: Vec<str>, missing: bool) -> str needs { std.
 }
 
 /// The owner's view: a scope hides its neighbours from an agent at work, not from the one who files them.
-fn review(home: str, base: str, dir: str) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.Malformed } {
+fn review(home: str, base: str, dir: str) -> str needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed } {
     let root = folder(dir)?
     let scopes = read_ours("$base/scopes")?
     let notes = read_ours("$base/notes.tsv")?
@@ -579,8 +615,10 @@ fn review(home: str, base: str, dir: str) -> str needs { std.sys.Fs, std.sys.Pro
     if index.is_empty() { return "No index yet. Run: hemogram scan ROOT\n" }
     let bare: Vec<str> = [] // scope, tab, line
     let origins: Vec<str> = [] // origin, tab, path
+    let checked: Vec<str> = [] // full path of each repository whose origin we ask
     let alone = ""
     let gone = ""
+    let dead = ""
     let total = 0u64
     for l in index.lines() {
         if l.is_empty() || l.starts_with("#") { continue }
@@ -592,8 +630,12 @@ fn review(home: str, base: str, dir: str) -> str needs { std.sys.Fs, std.sys.Pro
         total = total + 1
         let scope = scope_of(scopes, c[0])
         if note_of(notes, c[0]).is_empty() { bare.push("${if scope.is_empty() { "no scope" } else { scope }}\t${c[0]} | ${c[1]} | ${c[2]} | ${c[3]}") }
-        let origin = origin_name(git(full, ["remote", "get-url", "origin"]))
-        if origin.is_empty() { alone = "$alone${c[0]}\n" } else { origins.push("$origin\t${c[0]}") }
+        let origin = remote_name(git(full, ["remote", "get-url", "origin"]))
+        if origin.is_empty() { alone = "$alone${c[0]}\n" } else { origins.push("$origin\t${c[0]}"); checked.push(full.clone()) }
+    }
+    let answers = std.tasks.par_map(checked, origin_answers)
+    for i in 0..answers.len() {
+        if !answers[i] { dead = "$dead${short(home, checked[i])}\n" }
     }
     bare.sort()
     origins.sort()
@@ -612,13 +654,14 @@ fn review(home: str, base: str, dir: str) -> str needs { std.sys.Fs, std.sys.Pro
         if before || after { twice = "$twice${f[0]}: ${f[1]}\n" }
     }
     if !twice.is_empty() { out = "$out\n## Same origin, several clones\n$twice" }
+    if !dead.is_empty() { out = "$out\n## Origin does not answer, gone or private\n$dead" }
     if !alone.is_empty() { out = "$out\n## No origin, maybe on this machine only\n$alone" }
     if !gone.is_empty() { out = "$out\n## In the index but gone, scan again\n$gone" }
     out
 }
 
 pub fn main() fails { std.sys.IoError, std.Malformed } {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
         let home = std.sys.Fs.resolve(std.sys.Env.var("HOME") ?? "/")?
         let base = std.sys.Env.var("HEMOGRAM_DIR") ?? "$home/.config/hemogram"

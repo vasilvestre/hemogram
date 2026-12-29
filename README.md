@@ -3,15 +3,17 @@
 A complete count of your repositories, for your coding agents. Written in [Blood](https://github.com/anomalyco/blood).
 
 An agent knows the repository it is in and nothing about the others. hemogram keeps one line per repository:
-languages, stack, versions, test commands, last commit. The agent reads the line instead of opening every folder.
+languages, stack, versions, test commands, last commit, remote origin. The agent reads the line instead of opening every folder.
 
 ```console
 $ hemogram sylius
-# path | last commit | languages | stack | tests | note from the user. Read from the manifests at the last scan.
-work/acme/shop | 2026-12-08 | PHP, Twig, JavaScript | PHP ^8.3, Sylius 2.3.4, Symfony 7.4.24 | make test, phpunit | live, two sites
+# path | last commit | languages | stack | tests | origin | note from the user. Read from the manifests at the last scan.
+work/acme/shop | 2026-12-08 | PHP, Twig, JavaScript | PHP ^8.3, Sylius 2.3.4, Symfony 7.4.24 | make test, phpunit | github.com/acme/shop | live, two sites
 ```
 
-It reads your repositories and never writes in them. It does not use the network.
+The origin is the host and repository of `origin`, for example `github.com/acme/shop`. It is empty when there is no origin.
+
+It reads your repositories and never writes in them. A scan does not use the network. `hemogram review` asks each origin whether it still answers; a private repository you cannot access fails that check too.
 
 ## Install
 
@@ -33,7 +35,7 @@ Each scan replaces the index, so name all your folders in one command.
 | `hemogram scan ROOT..` | Rebuild the index from the repositories under these folders |
 | `hemogram [DIR] [WORDS..]` | List the projects visible from `DIR` that match every word |
 | `hemogram missing [DIR]` | List the visible projects that have no note |
-| `hemogram review [DIR]` | For you: every scope under `DIR`, projects without a note, clones of one repository, no origin, gone folders |
+| `hemogram review [DIR]` | For you: every scope under `DIR`, projects without a note, clones of one repository, no origin, origins that do not answer, gone folders |
 | `hemogram note DIR TEXT` | Add or replace the note of a project |
 
 `DIR` is `.`, `..` or anything with a `/`.

@@ -17,7 +17,9 @@ hemogram react "npm test"
 hemogram                 # all of them, one line each
 ```
 
-Columns: path from the home folder, last commit, languages, stack, tests, the user's note.
+Columns: path from the home folder, last commit, languages, stack, tests, the remote origin, the user's note.
+The origin column is the host and repository, for example `github.com/me/tool`; it is empty when there is no origin.
+Read it to know where a project lives instead of looping over `git remote` or `gh` yourself.
 
 - For a question about stack, versions or tests, the line is the answer: it was read from the manifests. No need to open them again.
   Open the files before you change something, or when a detail matters and the last scan may be old.
