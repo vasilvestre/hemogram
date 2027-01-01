@@ -23,7 +23,7 @@ You need Linux and git. The [releases](https://github.com/vasilvestre/hemogram/r
 curl -fsSL https://github.com/vasilvestre/hemogram/releases/latest/download/hemogram-linux-x64.tar.gz | tar -xz hemogram
 ```
 
-Or build it with Blood 0.0.28: clone this repository, then `blood build --release -o hemogram`.
+Or build it with Blood 0.0.30: clone this repository, then `blood build --release -o hemogram`.
 
 Put `hemogram` in your `PATH`, then run `hemogram scan ~/projects`. Run it again when you like, or every day from a timer.
 Each scan replaces the index, so name all your folders in one command.
